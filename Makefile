@@ -5,6 +5,10 @@ SHELL := ./scripts/run-in-nix.sh
 
 # Default build plan
 PLAN ?= sources/private-build-plans.toml
+KERBEROS_DIR ?= ../Kerberos
+KERBEROS_ROMAN ?= $(KERBEROS_DIR)/fonts/variable/Kerberos[GRAD,YTLC,opsz,wght].ttf
+KERBEROS_ITALIC ?= $(KERBEROS_DIR)/fonts/variable/Kerberos-Italic[GRAD,YTLC,opsz,wght].ttf
+KERBEROS_LOCAL := $(shell test -f "$(KERBEROS_ROMAN)" && test -f "$(KERBEROS_ITALIC)" && echo yes)
 
 help:
 	@echo "###"
@@ -23,6 +27,7 @@ help:
 	@echo "  make webfonts:                       Generates WOFF2 webfonts with subsets (full, latin-ext, latin)"
 	@echo "  make update-subtree [TAG=<version>]: Updates Iosevka subtree to latest release or specified tag"
 	@echo "  make sync-version:                   Syncs upstream version to GF-compliant format"
+	@echo "  make sync-caleuche-metrics:          Pins variable heights from local Kerberos fonts"
 	@echo "  make clean:                          Removes build artifacts and stamp files"
 	@echo
 
@@ -32,6 +37,17 @@ TEST_TARGETS := build fonts postprocess webfonts images test-caleuche test proof
 # Source dependencies for each stage
 BUILD_SOURCES := $(PLAN) $(shell find sources/iosevka -type f 2>/dev/null) scripts/iosevka_build.py
 POSTPROCESS_SOURCES := $(shell find scripts -name "post_process*.py" -o -name "fix_fonts.py" -o -name "caleuche_variable.py" 2>/dev/null) sources/version.json sources/caleuche-kerberos.json
+
+# A newer local Kerberos build refreshes the snapshot before post-processing.
+# CI and standalone checkouts keep the committed snapshot without network access.
+ifeq ($(KERBEROS_LOCAL),yes)
+sources/caleuche-kerberos.json: scripts/sync_caleuche_kerberos.py $(KERBEROS_ROMAN) $(KERBEROS_ITALIC)
+	python3 scripts/sync_caleuche_kerberos.py --roman "$(KERBEROS_ROMAN)" --italic "$(KERBEROS_ITALIC)"
+endif
+
+.PHONY: sync-caleuche-metrics
+sync-caleuche-metrics:
+	python3 scripts/sync_caleuche_kerberos.py --roman "$(KERBEROS_ROMAN)" --italic "$(KERBEROS_ITALIC)"
 
 # DrawBot image generation
 DRAWBOT_SCRIPTS=$(shell ls documentation/*.py 2>/dev/null)

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Iosevka Caleuche with Kerberos's x-height behaviour: an optical-size axis that raises the
-x-height below 20 pt, and the lowercase height axis (YTLC 500-550), as variable fonts.
+"""Iosevka Caleuche with Kerberos's measured x-height behaviour as variable fonts.
 
 Kerberos (the serif Caleuche pairs with) grows its x-height at small sizes and offers a taller
 x-height on its YTLC axis. Iosevka builds made at different x-heights do not interpolate (its
@@ -9,15 +8,10 @@ derived from each built static instead, the way Kerberos derives its own: the lo
 in the x-height zone while ascenders, capitals and descenders stay; accents and dots ride along
 with the top of their letter (over an ascender they stay, the dot of i and j rises a little less);
 colon, hyphen and the like move with the x-height; mark attachment points on the lowercase follow.
-Every corner of the design space is then the drawn static plus a share of that change, so the
-variable font matches Kerberos at every size:
-
-    Regular roman (per 1000 em)   8 pt   14 pt   20 pt and up
-    YTLC 500                 515    485     461 (the drawn static)
-    YTLC 550                 525    507     507
-
-Kerberos 1.4.2's zones and optical-size targets are pinned in sources/caleuche-kerberos.json,
-including each weight/style's own heights and its 12 pt optical-size master.
+Every corner of the design space is the drawn static plus a share of that change. Negative
+shares lower the body with the same continuous transition into its unchanged ascenders.
+The measured targets and axis limits are pinned in sources/caleuche-kerberos.json; refreshing
+that snapshot follows the current Kerberos drawing without rebuilding the Iosevka statics.
 One variable font per static (weights are drawn separately and do not interpolate), unhinted:
 fonts/iosevkacaleuche/variable/IosevkaCaleuche-<Style>[YTLC,opsz].ttf
 
@@ -45,9 +39,9 @@ from fontTools.varLib import build as build_variable
 # Pinned Kerberos metrics keep the build reproducible without another checkout/network access.
 KERBEROS = json.loads((Path(__file__).resolve().parents[1] / "sources/caleuche-kerberos.json").read_text())
 ASCENDER = KERBEROS["ascender"]
-OPSZ = (8, 14, 72)
-YTLC = (500, 500, 550)
-OPSZ_NAMES = (8, 9, 10, 11, 12, 14, 16, 17, 18, 20, 24, 28, 36, 48, 60, 72)   # STAT, as in Kerberos
+OPSZ = tuple(KERBEROS["axes"]["opsz"])
+YTLC = tuple(KERBEROS["axes"]["YTLC"])
+OPSZ_NAMES = (6, 8, 9, 10, 11, 12, 14, 16, 17, 18, 20, 24, 28, 36, 48, 60, 72)
 WEIGHTS = {300: "Light", 400: "Regular", 500: "Medium", 700: "Bold"}
 DOT_SHARE = 0.6        # the dots of i and j rise by less, so they do not climb past the ascenders
 GAP_POWER = 3.0        # the larger an empty stretch of outline, the more of the stretch it takes
@@ -526,26 +520,31 @@ def master(base: Path, change: dict, share: float, target: int) -> TTFont:
     return f
 
 
-def variable(path: Path, out_dir: Path) -> Path:
+def variable(path: Path, out_dir: Path, reference: dict = KERBEROS) -> Path:
     font = TTFont(path)
-    profile = KERBEROS["profiles"][path.stem.split("-", 1)[1]]
+    profile = reference["profiles"][path.stem.split("-", 1)[1]]
+    optical_axis = tuple(reference["axes"]["opsz"])
+    height_axis = tuple(reference["axes"]["YTLC"])
     drawn = profile["x_height"]
     if (font["OS/2"].sxHeight, font["OS/2"].sCapHeight) != (drawn, profile["cap_height"]):
-        raise ValueError(f"{path.name}: rebuild statics with the Kerberos {KERBEROS['version']} build plan")
-    targets = {(int(opsz), ytlc): target
+        raise ValueError(f"{path.name}: rebuild statics with the pinned Caleuche drawing metrics")
+    targets = {(float(opsz), ytlc): target
                for opsz, heights in profile["targets"].items()
-               for ytlc, target in zip((500, 550), heights)}
-    full = max(targets.values())
+               for ytlc, target in zip(sorted(set(height_axis)), heights, strict=True)}
+    # Derive a positive motion field even when every requested target is shorter
+    # than the static. Reversing its share retains the smooth return to the fixed
+    # ascender; deriving a negative squeeze directly would skip that transition.
+    full = drawn + max(1, max(abs(target - drawn) for target in targets.values()))
     change = derive(font, full)
     change["pairs"] = pair_lookups(font)
     names = font["name"]
     italic = bool(font["OS/2"].fsSelection & 1)
     doc = DesignSpaceDocument()
-    for tag, name, (lo, default, hi) in (("opsz", "Optical Size", OPSZ), ("YTLC", "Lowercase Height", YTLC)):
+    for tag, name, (lo, default, hi) in (("opsz", "Optical Size", optical_axis), ("YTLC", "Lowercase Height", height_axis)):
         ax = AxisDescriptor()
         ax.tag, ax.name, ax.minimum, ax.default, ax.maximum = tag, name, lo, default, hi
         doc.addAxis(ax)
-    default = {"Optical Size": OPSZ[1], "Lowercase Height": YTLC[1]}
+    default = {"Optical Size": optical_axis[1], "Lowercase Height": height_axis[1]}
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{path.stem}[YTLC,opsz].ttf"
     with tempfile.TemporaryDirectory(prefix="caleuche-vf-") as tmp:
@@ -593,14 +592,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fonts", nargs="*", type=Path)
     parser.add_argument("--out", type=Path, default=Path("fonts/iosevkacaleuche/variable"))
+    parser.add_argument("--metrics", type=Path,
+                        default=Path(__file__).resolve().parents[1] / "sources/caleuche-kerberos.json")
     args = parser.parse_args()
     fonts = args.fonts or sorted(Path("fonts/iosevkacaleuche").glob("*.ttf"))
     if not fonts:
         print("no Iosevka Caleuche statics found", file=sys.stderr)
         return 1
-    # each build holds ten masters in memory: a few at a time
+    reference = json.loads(args.metrics.read_text())
+    # Each build holds the profile's masters in memory: a few at a time.
     with ProcessPoolExecutor(max_workers=max(1, min(len(fonts), os.cpu_count() or 1, 4))) as pool:
-        for out in pool.map(variable, fonts, [args.out] * len(fonts)):
+        for out in pool.map(variable, fonts, [args.out] * len(fonts), [reference] * len(fonts)):
             print("built", out)
     return 0
 

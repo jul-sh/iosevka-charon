@@ -10,20 +10,37 @@ Iosevka Charon is a quasi-proportional font excellent for technical writing and 
 
 Iosevka Caleuche is Iosevka Charon re-proportioned to pair with [Kerberos](https://github.com/jul-sh/Kerberos), a Dutch-baroque text serif. It uses Kerberos 1.4.2's vertical metrics: ascenders at 741 and descenders at −233 per 1000 em, the same default line height (1.205) and the same underline. It comes in Light, Regular, Medium and Bold, and its italics lean 14.3° to match Kerberos's italic. Caleuche keeps Charon's letterform choices and its existing width setting.
 
-Iosevka Caleuche also comes as variable fonts that keep that shared x-height at every size, one for each weight and style in `fonts/iosevkacaleuche/variable/`. They carry two of Kerberos's axes: optical size (`opsz`, 8–72), which grows the x-height below 20 pt as Kerberos's does, and lowercase height (`YTLC`, 500–550). Browsers set the optical size from the font size on their own (`font-optical-sizing: auto`), so set side by side the two still meet:
+Iosevka Caleuche also comes as variable fonts that follow Kerberos's current x-height at every size, one for each weight and style in `fonts/iosevkacaleuche/variable/`. They carry optical size (`opsz`, 6–72, default 12) and lowercase height (`YTLC`, 450–550, default 500). Their targets are measured from the actual Kerberos outlines at grade 0, including all optical-size breakpoints and the lower, normal and taller lowercase settings.
 
-| Regular roman x-height (per 1000 em) | 8 pt | 12 pt | 14 pt | 16 pt | 20 pt and up |
+| Regular roman x-height (per 1000 em) | 8 pt | 12 pt | 14 pt | 18 pt | 36 pt and up |
 | --- | --- | --- | --- | --- | --- |
-| `YTLC` 500 (default) | 515 | 495 | 485 | 477 | 461 |
-| `YTLC` 550 | 525 | 513 | 507 | 507 | 507 |
+| `YTLC` 450 | 438 | 415 | 415 | 407 | 402 |
+| `YTLC` 500 (default) | 487 | 460 | 461 | 451 | 447 |
+| `YTLC` 550 | 536 | 506 | 506 | 497 | 491 |
 
-The static fonts use Kerberos's drawn proportions at optical sizes of 20 pt and up. For text below 20 pt, use the variable fonts for both families with `font-optical-sizing: auto`; apply the same `YTLC` value to both if you change it. Caleuche follows the 8, 12, 14, 20 and 72 pt masters, including Kerberos's weight mapping for Medium; heights are rounded to whole font units. Its default optical size is 14 pt, like Kerberos's.
+The static drawings keep their original proportions. Use the variable fonts for both families with the same `opsz` and `YTLC` values to match their lowercase heights; heights are rounded to whole font units. For explicit optical sizing in CSS, convert nominal pixels to points (`opsz = font-size × 0.75`). Apply the same visual size adjustment to both faces when scaling the pair.
 
-Regular is drawn at shape weight 450 and labeled 400 to pair with Kerberos Regular. Its optical-size height targets sit between the original Regular and Medium profiles. The build plan keeps the drawing and width independent of its menu/CSS weight.
+Regular is drawn at shape weight 450 and labeled 400 to pair with Kerberos Regular. The build plan keeps the drawing and width independent of its menu/CSS weight.
 
-The reference metrics, with the adjusted Regular and Italic profiles, are pinned from [Kerberos 1.4.2](https://github.com/jul-sh/Kerberos/tree/c813af0fd5ccda50c4beffebb5ea4029aad8e1a6) in [`sources/caleuche-kerberos.json`](sources/caleuche-kerberos.json), so building Caleuche does not require a Kerberos checkout or a network lookup.
+The static drawing zones remain pinned from Kerberos 1.4.2. Variable targets and source font hashes are refreshed separately in [`sources/caleuche-kerberos.json`](sources/caleuche-kerberos.json), currently from Kerberos font version 1.413. Regular matches Kerberos's public weight 400 even though Caleuche's approved Regular drawing uses shape weight 450.
 
-Iosevka builds at another x-height do not interpolate with these, so [`scripts/caleuche_variable.py`](scripts/caleuche_variable.py) derives the taller lowercase from each static, the way Kerberos derives its own: the x-height zone stretches while capitals, ascenders, descenders and every advance width stay, accents and dots ride along, and mark positioning follows. The variable fonts are unhinted, like Kerberos's.
+Iosevka builds at another x-height do not interpolate with these, so [`scripts/caleuche_variable.py`](scripts/caleuche_variable.py) derives both shorter and taller lowercase from each static: the x-height zone changes while capitals, ascenders, descenders and every advance width stay, accents and dots ride along, and mark positioning follows. The variable fonts are unhinted, like Kerberos's.
+
+`make postprocess` automatically refreshes the variable targets when newer fonts exist in the sibling `../Kerberos` checkout. Set `KERBEROS_DIR` to use another checkout, or refresh explicitly:
+
+```sh
+make sync-caleuche-metrics KERBEROS_DIR=/path/to/Kerberos
+```
+
+The exporter also accepts exact TTF or WOFF2 inputs and a separate output path:
+
+```sh
+python3 scripts/sync_caleuche_kerberos.py \
+  --roman /path/to/roman.ttf --italic /path/to/italic.ttf \
+  --output /path/to/metrics.json
+```
+
+The exporter preserves the drawn static metrics, discovers optical breakpoints from `avar` and `gvar`, and measures all eight weight/style pairings at YTLC 450, 500 and 550. Unchanged inputs leave the snapshot timestamp unchanged. Without local Kerberos fonts, CI and standalone builds use the committed snapshot and do not access the network.
 
 Download Caleuche from [`iosevka-caleuche.zip`](https://github.com/jul-sh/iosevka-charon/releases), separate from the Charon downloads. It contains static TrueType fonts in `fonts/iosevkacaleuche/`, matching `opsz`/`YTLC` variable TrueType fonts in `fonts/iosevkacaleuche/variable/`, and WOFF2 webfonts in `webfonts/{full,latin-ext,latin}/iosevkacaleuche/` (with variable webfonts in each subset's `variable/` directory). The `iosevka-charon.zip` and `iosevka-charon-webfonts.zip` downloads contain only Charon and Charon Mono.
 
